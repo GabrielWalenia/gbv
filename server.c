@@ -1,0 +1,207 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <stdint.h>
+#include <string.h>
+#include <stdint.h>
+
+#include "rede.h"
+#include "pacote.h"
+#include "funcoes.h"
+
+int inicia_conexao(int meu_socket, char *buf, uint16_t *tamanho_recebido,
+                   uint8_t *sequencia, uint8_t *tipo)
+{
+    ssize_t recebido;
+    ssize_t enviado;
+    int tentativas = 0;
+
+    do
+    {
+        enviado = envia_ethernet(meu_socket, buf, 0, 0, inicializacao);
+        if (enviado == ERROR)
+        {
+            fprintf(stderr, "ERRO AO ENVIAR PACOTE DE INICIALIZACAO\n");
+        }
+        else
+        {
+            fprintf(stderr, "ESPERANDO RESPOSTA...\n");
+            recebido = recebe_ethernet(meu_socket, buf, tamanho_recebido, sequencia, tipo, TIMEOUT);
+            if (recebido != ERROR && *tipo == ACK)
+            {
+                break;
+            }
+        }
+        if (tentativas >= 5) // tenta enviar 5 vezes
+        {
+            fprintf(stderr, "ERRO AO ENVIAR PACOTE DE INICIALIZACAO, NUMERO DE TENTATIVAS EXCEDIDO\n");
+
+            exit(-1);
+        }
+        tentativas++;
+    } while (enviado == ERROR || recebido == ERROR || *tipo != ACK);
+
+    return NOERROR;
+}
+
+int main(int argc, char *argv[])
+{
+    int meu_socket = cria_raw_socket("veth1");
+
+    uint16_t tamanho;
+    uint8_t sequencia = 0;
+    uint8_t tipo;
+
+    char dados[TAM_DADOS_MAX] = {0};
+    char buf[TAM_DADOS_MAX] = {0};
+    char *ret;
+    long tam = 0;
+    if (inicia_conexao(meu_socket, dados, &tamanho, &sequencia, &tipo) == ERROR)
+    {
+        fprintf(stderr, "ERRO AO INICIAR A CONEXAO\n");
+        return -1;
+    }
+
+    do
+    {
+        recebe_ethernet(meu_socket, dados, &tamanho, &sequencia, &tipo, 0);
+        if (tipo == fim_transmissao)
+        {
+            break;
+        }
+
+        switch (tipo)
+        {
+        case cd:
+            printf("Dados: %s\n", dados);
+            ret = func_CD(dados, buf, sizeof(buf));
+            if (ret != NULL)
+            {
+                printf("Diretorio alterado: %s\n", ret);
+
+                memset(dados, 0, sizeof(dados));
+                snprintf(dados, sizeof(dados), "%s", ret);
+
+                envia_ethernet(meu_socket, dados, strlen(dados) + 1, sequencia, OK);
+            }
+            else
+            {
+                envia_ethernet(meu_socket, dados, 0, sequencia, NACK);
+            }
+            break;
+
+        case ls:
+            memset(dados, 0, sizeof(dados));
+
+            if (func_LS(".", dados, sizeof(dados)) == ERROR)
+            {
+                envia_ethernet(meu_socket, dados, 0, sequencia, NACK);
+                break;
+            }
+
+            envia_ethernet(
+                meu_socket,
+                dados,
+                strlen(dados) + 1,
+                sequencia,
+                OK);
+
+            break;
+
+        case put:
+            func_PUT(meu_socket, NULL);
+            break;
+
+        case get:
+            char nome_arquivo[TAM_DADOS_MAX];
+            memcpy(nome_arquivo, dados, strlen(dados));
+
+            tam = retorna_tamanho(dados);
+
+            memset(dados, 0, sizeof(dados));
+
+            if (tam < 0)
+            {
+                envia_ethernet(meu_socket, dados, 0, sequencia, NACK);
+            }
+            else
+            {
+                memcpy(dados, &tam, sizeof(tam));
+
+                envia_ethernet(
+                    meu_socket,
+                    dados,
+                    sizeof(tam),
+                    sequencia,
+                    tamanho_arquivo);
+
+                recebe_ethernet(meu_socket, dados, &tamanho, &sequencia, &tipo, 0);
+
+                if (tipo == OK)
+                {
+                    FILE *arquivo = fopen(nome_arquivo, "rb");
+
+                    if (arquivo == NULL)
+                    {
+                        perror("Erro ao abrir arquivo");
+                        envia_ethernet(meu_socket, dados, 0, sequencia, NACK);
+                        break;
+                    }
+
+                    unsigned char buffer[117];
+                    unsigned char i = 0;
+                    size_t bytes_lidos;
+
+                    while ((bytes_lidos = fread(buffer, 1, sizeof(buffer), arquivo)) > 0)
+                    {
+                        if (i >= 16)
+                            i = 0;
+
+                        // Envia dados ou não?
+                        if (feof(arquivo))
+                        {
+                            envia_ethernet(meu_socket, dados, 0, 0, fim_transmissao);
+                            // recebe_ethernet(meu_socket, dados, &tamanho, &sequencia, &tipo, 0);
+                        }
+
+                        envia_ethernet(meu_socket, buffer, sizeof(buffer), i, dados_arquivo);
+                        recebe_ethernet(meu_socket, dados, &tamanho, &sequencia, &tipo, 0);
+                        if (tipo == NACK)
+                        {
+                            fseek(arquivo, -bytes_lidos, SEEK_CUR);
+                        }
+                        else
+                        {
+                            i++;
+                        }
+                    }
+                }
+                else
+                {
+                    printf("ERRO!\n");
+                }
+            }
+
+            break;
+
+        case mostrar_tela:
+
+            memset(dados, 0, sizeof(dados));
+
+            if (print_dir_atual(dados, sizeof(dados)) == ERROR)
+            {
+                envia_ethernet(meu_socket, dados, 0, sequencia, NACK);
+                break;
+            }
+
+            printf("Caminho atual: %s\n", dados);
+
+            envia_ethernet(meu_socket, dados, strlen(dados) + 1, sequencia, OK);
+        }
+
+    } while (1);
+
+    envia_ethernet(meu_socket, dados, 0, 0, fim_transmissao);
+    printf("Fim\n");
+    return 0;
+}

@@ -1,20 +1,38 @@
+
+# Variáveis de Compilação
 CC = gcc
-CFLAGS = -Wall -g
+CFLAGS = -Wall -Wextra
 
-all: gbv
+# Arquivos de biblioteca (Objetos)
+LIBS_OBJ = pacote.o rede.o
 
-gbv: main.o gbv.o util.o
-	$(CC) $(CFLAGS) -o gbv main.o gbv.o util.o
+# Alvos principais
+all: servidor cliente
 
-main.o: main.c gbv.h
-	$(CC) $(CFLAGS) -c main.c
+# Compilação do Servidor
+# Ele depende do servidor.c e do objeto da biblioteca ethernet
+servidor: server.c $(LIBS_OBJ)
+	$(CC) $(CFLAGS) server.c $(LIBS_OBJ) -o server
 
-gbv.o: gbv.c gbv.h
-	$(CC) $(CFLAGS) -c gbv.c
+# Compilação do Cliente
+cliente: client.c $(LIBS_OBJ)
+	$(CC) $(CFLAGS) client.c $(LIBS_OBJ) -o client
 
-util.o: util.c util.h
-	$(CC) $(CFLAGS) -c util.c
+rede:
+	$(CC) $(CFLAGS) -c rede.c -o rede.o
 
+pacote:
+	$(CC) $(CFLAGS) -c pacote.c -o pacote.o
+
+funcoes:
+	$(CC) $(CFLAGS) -c funcoes.c -o funcoes.o
+# Limpeza dos arquivos temporários
 clean:
-	rm -f *.o gbv
+	rm -f server client pacote.o rede.o
 
+# Para rodar de forma prática (ajuste os nomes se necessário)
+run-server:
+	sudo ip netns exec ns1 ./server
+
+run-client:
+	sudo ip netns exec ns2 ./client

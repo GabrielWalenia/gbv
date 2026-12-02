@@ -1,10 +1,20 @@
-# gbv
+# trabalho1_redes1
 
-Problemas com o código: 
-A função remove foi dificil de fazer e ela só funciona satisfatoriamente com arquivos pequenos
+Para executar:
+sudo ./setup
 
-Há alguns memory leaks no código, porém eu não consegui fecha-los pois precisaria de um fclose e quando eu usava a funcao f close e 
-abria de novo o arquivo, ele resultava em um segmentation fault
+inicializar primeiro o servidor:
+sudo ip netns exec ns1 ./server
 
-Alterações
-Criei uma função gbv_kill no main apenas para usar o comando free no lib->docs
+inicializar depois o cliente:
+sudo ip netns exec ns2 ./client
+
+TO DO:
+Estabelecer conexão V
+Mandar qualquer coisa V
+Criar pacote V
+Mandar Pacote V
+Decifrar pacote V
+Criar comandos
+Criar timeout
+Testar
